@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>سنايبر بوشنكى | حوده السميعى</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #151e32;
+      --surface-2: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #293548;
+      --accent: #38bdf8;
+      --accent-text: #062233;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --bad: #fb7185;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 12px;
+      gap: 10px;
+    }
+    .hud {
+      width: 100%;
+      max-width: 960px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .title { font-weight: 800; font-size: 1.15rem; }
+    .sub { color: var(--muted); font-size: 0.85rem; }
+    .stats { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .chip {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 0.9rem;
+    }
+    .chip.ok { color: var(--ok); }
+    .chip.warn { color: var(--warn); }
+    .chip.bad { color: var(--bad); }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .btn.primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    .stage-wrap {
+      width: 100%;
+      max-width: 960px;
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    .controls {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ctrl-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ctrl-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 12px 18px;
+      border-radius: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      min-width: 74px;
+    }
+    .ctrl-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div>
+      <div class="title">🎯 سنايبر بوشنكى</div>
+      <div class="sub">صوّب على الأهداف خلف الكفرات • M24 للضربة التقيلة • M4 6x للسرعة</div>
+    </div>
+    <div class="stats">
+      <div class="chip ok" id="scoreHud">النقاط: 0</div>
+      <div class="chip warn" id="comboHud">Combo: 0x</div>
+      <div class="chip bad" id="timeHud">الوقت: 60s</div>
+      <div class="chip" id="bestHud">الأعلى: 0</div>
+      <button class="btn primary" id="startBtn" type="button">ابدأ الجولة</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <canvas id="gameCanvas" width="960" height="540"></canvas>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl-group">
+      <button class="ctrl-btn" id="leftBtn" type="button">⬅️ يسار</button>
+      <button class="ctrl-btn" id="rightBtn" type="button">يمين ➡️</button>
+      <button class="ctrl-btn" id="duckBtn" type="button">🛡️ كفر</button>
+    </div>
+    <div class="ctrl-group">
+      <button class="ctrl-btn active" id="m24Btn" type="button">M24</button>
+      <button class="ctrl-btn" id="m4Btn" type="button">M4 6x</button>
+    </div>
+  </div>
+
+  <script>
+    const BEST_KEY = 'hoda_pochinki_best_v1';
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const scoreHud = document.getElementById('scoreHud');
+    const comboHud = document.getElementById('comboHud');
+    const timeHud = document.getElementById('timeHud');
+    const bestHud = document.getElementById('bestHud');
+    const startBtn = document.getElementById('startBtn');
+    const m24Btn = document.getElementById('m24Btn');
+    const m4Btn = document.getElementById('m4Btn');
+
+    let bestScore = Number(localStorage.getItem(BEST_KEY) || 0);
+    bestHud.textContent = `الأعلى: ${bestScore}`;
+
+    let running = false;
+    let score = 0;
+    let combo = 0;
+    let timeLeft = 60;
+    let weapon = 'm24'; // 'm24' | 'm4'
+    let cooldown = 0;
+    let lastShotTime = 0;
+    let timerInterval = null;
+    let spawnTimer = 0;
+
+    const player = { x: 480, y: 465, ducking: false, moveDir: 0 };
+    const aim = { x: 480, y: 240 };
+    let targets = [];
+    let popups = [];
+    let tracers = [];
+
+    const COVERS = [
+      { x: 110, y: 340, w: 150, h: 90 },
+      { x: 405, y: 325, w: 150, h: 105 },
+      { x: 700, y: 340, w: 150, h: 90 }
+    ];
+
+    function playShotSound(isM24) {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const audioCtx = new AudioCtx();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = isM24 ? 'sawtooth' : 'square';
+        osc.frequency.setValueAtTime(isM24 ? 190 : 320, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(42, audioCtx.currentTime + (isM24 ? 0.16 : 0.08));
+        gain.gain.setValueAtTime(isM24 ? 0.12 : 0.07, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + (isM24 ? 0.17 : 0.09));
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + (isM24 ? 0.18 : 0.1));
+      } catch (_) {}
+    }
+
+    function setWeapon(w) {
+      weapon = w;
+      m24Btn.classList.toggle('active', w === 'm24');
+      m4Btn.classList.toggle('active', w === 'm4');
+    }
+    m24Btn.onclick = () => setWeapon('m24');
+    m4Btn.onclick = () => setWeapon('m4');
+
+    function startGame() {
+      running = true;
+      score = 0;
+      combo = 0;
+      timeLeft = 60;
+      targets = [];
+      popups = [];
+      tracers = [];
+      cooldown = 0;
+      player.x = 480;
+      player.ducking = false;
+      updateHud();
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (!running) return;
+        timeLeft--;
+        updateHud();
+        if (timeLeft <= 0) endGame();
+      }, 1000);
+    }
+
+    function endGame() {
+      running = false;
+      clearInterval(timerInterval);
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem(BEST_KEY, String(bestScore));
+      }
+      updateHud();
+    }
+
+    function updateHud() {
+      scoreHud.textContent = `النقاط: ${score}`;
+      comboHud.textContent = `Combo: ${combo}x`;
+      timeHud.textContent = `الوقت: ${Math.max(0, timeLeft)}s`;
+      bestHud.textContent = `الأعلى: ${bestScore}`;
+    }
+
+    startBtn.onclick = startGame;
+
+    function spawnTarget() {
+      const cover = COVERS[Math.floor(Math.random() * COVERS.length)];
+      const isHead = Math.random() < 0.45;
+      targets.push({
+        x: cover.x + 25 + Math.random() * (cover.w - 50),
+        y: cover.y - (isHead ? 16 : 36),
+        r: isHead ? 18 : 26,
+        isHead,
+        hp: isHead ? 1 : (weapon === 'm24' ? 1 : 2),
+        life: 2.6,
+        maxLife: 2.6
+      });
+    }
+
+    function shootAt(px, py) {
+      if (!running || cooldown > 0 || player.ducking) return;
+      const isM24 = weapon === 'm24';
+      cooldown = isM24 ? 0.55 : 0.18;
+      lastShotTime = performance.now();
+      playShotSound(isM24);
+
+      tracers.push({ x1: player.x, y1: player.y - 26, x2: px, y2: py, alpha: 1 });
+
+      let hitAny = false;
+      for (let i = targets.length - 1; i >= 0; i--) {
+        const t = targets[i];
+        const dist = Math.hypot(px - t.x, py - t.y);
+        if (dist <= t.r + 8) {
+          hitAny = true;
+          const dmg = isM24 ? 2 : 1;
+          t.hp -= dmg;
+          if (t.hp <= 0) {
+            combo++;
+            const basePts = t.isHead ? 150 : 100;
+            const gained = basePts + (combo - 1) * 25;
+            score += gained;
+            popups.push({
+              x: t.x,
+              y: t.y - 14,
+              text: t.isHead ? `HS +${gained}` : `+${gained}`,
+              color: t.isHead ? '#fbbf24' : '#4ade80',
+              alpha: 1
+            });
+            targets.splice(i, 1);
+          } else {
+            popups.push({ x: t.x, y: t.y - 10, text: 'HIT', color: '#38bdf8', alpha: 0.9 });
+          }
+          break;
+        }
+      }
+
+      if (!hitAny) {
+        combo = 0;
+        popups.push({ x: px, y: py - 8, text: 'MISS', color: '#fb7185', alpha: 0.85 });
+      }
+      updateHud();
+    }
+
+    function pointerPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    canvas.addEventListener('mousemove', e => {
+      const p = pointerPos(e);
+      aim.x = p.x;
+      aim.y = p.y;
+    });
+    canvas.addEventListener('mousedown', e => {
+      const p = pointerPos(e);
+      aim.x = p.x;
+      aim.y = p.y;
+      shootAt(p.x, p.y);
+    });
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      const p = pointerPos(e);
+      aim.x = p.x;
+      aim.y = p.y;
+      shootAt(p.x, p.y);
+    }, { passive: false });
+
+    const bindHold = (btn, onDown, onUp) => {
+      btn.addEventListener('mousedown', onDown);
+      btn.addEventListener('touchstart', e => { e.preventDefault(); onDown(); }, { passive: false });
+      ['mouseup', 'mouseleave', 'touchend', 'touchcancel'].forEach(ev => btn.addEventListener(ev, onUp));
+    };
+    const leftBtn = document.getElementById('leftBtn');
+    const rightBtn = document.getElementById('rightBtn');
+    const duckBtn = document.getElementById('duckBtn');
+    bindHold(leftBtn, () => { player.moveDir = -1; leftBtn.classList.add('active'); }, () => { if (player.moveDir === -1) player.moveDir = 0; leftBtn.classList.remove('active'); });
+    bindHold(rightBtn, () => { player.moveDir = 1; rightBtn.classList.add('active'); }, () => { if (player.moveDir === 1) player.moveDir = 0; rightBtn.classList.remove('active'); });
+    bindHold(duckBtn, () => { player.ducking = true; duckBtn.classList.add('active'); }, () => { player.ducking = false; duckBtn.classList.remove('active'); });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') player.moveDir = -1;
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') player.moveDir = 1;
+      if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') player.ducking = true;
+      if (e.key === '1') setWeapon('m24');
+      if (e.key === '2') setWeapon('m4');
+    });
+    window.addEventListener('keyup', e => {
+      if ((e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') && player.moveDir === -1) player.moveDir = 0;
+      if ((e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') && player.moveDir === 1) player.moveDir = 0;
+      if (e.key === 'ArrowDown' || e.key.toLowerCase() === 's') player.ducking = false;
+    });
+
+    function drawScene(dt) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // سماء بوشنكى
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, '#0b1326');
+      grad.addColorStop(0.65, '#172554');
+      grad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // أسطح ومباني خلفية
+      ctx.fillStyle = '#0f172a';
+      [60, 240, 460, 690, 840].forEach((bx, idx) => {
+        const bh = 110 + (idx % 3) * 35;
+        ctx.fillRect(bx, 250 - bh, 110, bh + 180);
+      });
+
+      // أرضية
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 425, canvas.width, 115);
+
+      // أهداف
+      if (running) {
+        cooldown = Math.max(0, cooldown - dt);
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnTarget();
+          spawnTimer = Math.max(0.55, 1.35 - (60 - timeLeft) * 0.012);
+        }
+        player.x = Math.max(50, Math.min(canvas.width - 50, player.x + player.moveDir * 320 * dt));
+
+        for (let i = targets.length - 1; i >= 0; i--) {
+          targets[i].life -= dt;
+          if (targets[i].life <= 0) {
+            targets.splice(i, 1);
+            combo = 0;
+            updateHud();
+          }
+        }
+      }
+
+      targets.forEach(t => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+        ctx.fillStyle = t.isHead ? '#f59e0b' : '#ef4444';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#f8fafc';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.r * 0.42, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // كفرات بوشنكى
+      COVERS.forEach(c => {
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2;
+        ctx.fillRect(c.x, c.y, c.w, c.h);
+        ctx.strokeRect(c.x, c.y, c.w, c.h);
+      });
+
+      // اللاعب
+      const py = player.ducking ? 495 : 465;
+      ctx.fillStyle = player.ducking ? '#2dd4bf' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(player.x, py, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      // خطوط الطلقات
+      for (let i = tracers.length - 1; i >= 0; i--) {
+        const tr = tracers[i];
+        ctx.strokeStyle = `rgba(56, 189, 248, ${tr.alpha})`;
+        ctx.lineWidth = weapon === 'm24' ? 4 : 2;
+        ctx.beginPath();
+        ctx.moveTo(tr.x1, tr.y1);
+        ctx.lineTo(tr.x2, tr.y2);
+        ctx.stroke();
+        tr.alpha -= dt * 5;
+        if (tr.alpha <= 0) tracers.splice(i, 1);
+      }
+
+      // رسائل النقاط
+      for (let i = popups.length - 1; i >= 0; i--) {
+        const p = popups[i];
+        ctx.font = '800 18px system-ui';
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.fillText(p.text, p.x - 24, p.y);
+        ctx.globalAlpha = 1;
+        p.y -= 36 * dt;
+        p.alpha -= dt * 1.4;
+        if (p.alpha <= 0) popups.splice(i, 1);
+      }
+
+      // سكوب التصويب
+      ctx.strokeStyle = cooldown > 0 ? '#94a3b8' : '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(aim.x, aim.y, 20, 0, Math.PI * 2);
+      ctx.moveTo(aim.x - 28, aim.y);
+      ctx.lineTo(aim.x - 10, aim.y);
+      ctx.moveTo(aim.x + 10, aim.y);
+      ctx.lineTo(aim.x + 28, aim.y);
+      ctx.moveTo(aim.x, aim.y - 28);
+      ctx.lineTo(aim.x, aim.y - 10);
+      ctx.moveTo(aim.x, aim.y + 10);
+      ctx.lineTo(aim.x, aim.y + 28);
+      ctx.stroke();
+
+      if (!running) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.font = '800 34px system-ui';
+        ctx.fillText(timeLeft === 0 ? `انتهت الجولة! نتيجتك: ${score}` : 'جاهز لدروب بوشنكى؟', canvas.width / 2, canvas.height / 2 - 14);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 18px system-ui';
+        ctx.fillText('اضغط «ابدأ الجولة» فوق عشان تبدأ', canvas.width / 2, canvas.height / 2 + 24);
+        ctx.textAlign = 'start';
+      }
+    }
+
+    let prev = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+      drawScene(dt);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
+� زاوية الانعكاس في:', o: ['الانعكاس المنتظم', 'الانكسار فقط', 'التشتت', 'الحيود'], a: 0 },
+        { q: 'الموجة الطولية تهتز فيها جزيئات الوسط:', o: ['في اتجاه انتشار الموجة نفسه', 'عمودياً على الانتشار', 'بلا اهتزاز', 'في دوائر مغلقة'], a: 0 },
+        { q: 'معامل الانكسار المطلق لوسط يكون غالباً:', o: ['أكبر من أو يساوي الواحد', 'أقل من الصفر', 'سالباً دائماً', 'صفراً'], a: 0 },
+        { q: 'العلاقة بين السرعة والتردد والطول الموجي:', o: ['v = f × λ', 'v = f / λ', 'v = λ / f', 'v = f + λ'], a: 0 },
+        { q: 'الموجة المستعرضة تتكون من:', o: ['قمم وقيعان', 'تضاغطات وتخلخلات فقط', 'نبضة واحدة', 'مجال مغناطيسي فقط'], a: 0 },
+        { q: 'عند انتقال موجة بين وسطين يثبت غالباً:', o: ['التردد', 'الطول الموجي', 'السرعة', 'الزاوية الحرجة'], a: 0 },
+        { q: 'الطول الموجي للموجة المستعرضة هو المسافة بين:', o: ['قمتين متتاليتين', 'قمة وقاع', 'نقطتين متعاكستين', 'موجتين مختلفتين'], a: 0 },
+        { q: 'ينكسر الشعاع الضوئي عند انتقاله مائلاً بين وسطين بسبب:', o: ['اختلاف سرعة الضوء في الوسطين', 'تغير لون المصدر', 'زيادة المسافة', 'ثبات التردد'], a: 0 },
+        { q: 'الانعكاس الكلي الداخلي يتطلب الانتقال من وسط:', o: ['أكبر كثافة ضوئية إلى أقل', 'أقل كثافة إلى أكبر', 'فراغ إلى فراغ', 'غاز إلى فراغ'], a: 0 },
+        { q: 'الزاوية الحرجة هي زاوية سقوط تقابل زاوية انكسار:', o: ['90 درجة', '0 درجة', '45 درجة', '30 درجة'], a: 0 },
+        { q: 'تحدث الظاهرة السرابية نتيجة:', o: ['انكسار وانعكاس كلي في طبقات الهواء', 'التداخل البناء فقط', 'الحيود', 'الاستقطاب'], a: 0 },
+        { q: 'في المنشور الثلاثي، يعتمد مقدار الانحراف على:', o: ['زاوية الرأس ومعامل الانكسار وزاوية السقوط', 'لون غلاف الكتاب', 'كتلة المنشور', 'حجم الغرفة'], a: 0 },
+        { q: 'شرط حدوث التداخل المستديم في الضوء:', o: ['أن يكون المصدران مترابطين', 'اختلاف التردد جداً', 'تباعد الشاشات', 'إطفاء أحد المصدرين'], a: 0 },
+        { q: 'في تجربة الشق المزدوج ليونج، تزداد المسافة بين الهدب بـ:', o: ['زيادة الطول الموجي أو تقليل المسافة بين الشقين', 'تقليل الطول الموجي', 'زيادة المسافة بين الشقين', 'إلغاء الحائل'], a: 0 },
+        { q: 'يظهر حيود الضوء بوضوح عندما تكون الفتحة:', o: ['مقاربة للطول الموجي للضوء', 'أكبر بكثير من الطول الموجي', 'مغلقة تماماً', 'بلا حواف'], a: 0 },
+        { q: 'إذا تضاعف التردد في نفس الوسط فإن الطول الموجي:', o: ['يقل إلى النصف', 'يتضاعف', 'يبقى ثابتاً', 'يصبح صفراً'], a: 0 },
+        { q: 'الألياف الضوئية تعتمد في عملها على:', o: ['الانعكاس الكلي الداخلي', 'التشتت الحراري', 'الامتصاص', 'الحيود فقط'], a: 0 },
+        { q: 'فرق المسار للتداخل البناء يساوي:', o: ['عدداً صحيحاً من الأطوال الموجية', 'نصف طول موجي', 'ربع طول موجي', 'صفراً دائماً'], a: 0 }
+      ],
+      chemistry: [
+        { q: 'أعلى العناصر سالبية كهربائية هو:', o: ['الفلور', 'الصوديوم', 'البوتاسيوم', 'الليثيوم'], a: 0 },
+        { q: 'الرابطة الهيدروجينية تظهر بوضوح في:', o: ['الماء', 'الميثان', 'الكلور', 'الأرجون'], a: 0 },
+        { q: 'عدد الكم الرئيسي يحدد:', o: ['مستوى الطاقة الرئيسي', 'اتجاه الدوران', 'شكل الأوربيتال', 'كتلة النواة'], a: 0 },
+        { q: 'تُسمى العناصر التي تملأ مستوياتها الفرعية d:', o: ['العناصر الانتقالية', 'الغازات النبيلة', 'الهالوجينات', 'الأقلاء'], a: 0 },
+        { q: 'في الجدول الدوري، يميل نصف القطر للدورة إلى:', o: ['النقصان من اليسار لليمين', 'الزيادة المستمرة', 'الثبات التام', 'الاختفاء'], a: 0 },
+        { q: 'الرابطة التساهمية التناسقية تعتمد على:', o: ['زوج إلكترونات من ذرة مانحة', 'تجاذب أيوني مباشر', 'فقد إلكترونين', 'مشاركة ذرة واحدة بالبروتونات'], a: 0 },
+        { q: 'التهجين sp3 ينتج عنه شكل فراغي:', o: ['رباعي الأوجه', 'خطي', 'مستوٍ مثلثي', 'دائري'], a: 0 },
+        { q: 'جهد التأين الأول يعبّر عن الطاقة اللازمة لـ:', o: ['فصل إلكترون من ذرة غازية مفردة', 'إضافة بروتون', 'تكوين ملح', 'تبخير الماء'], a: 0 },
+        { q: 'الميل الإلكتروني يزداد غالباً عبر الدورة بسبب:', o: ['زيادة الشحنة الفعالة للنواة', 'زيادة عدد المستويات', 'نقص العدد الذري', 'ثبات الكتلة'], a: 0 },
+        { q: 'الفرق الكبير في السالبية الكهربية يغلّب الطابع:', o: ['الأيوني', 'التساهمي النقي', 'الفلزي', 'الخامل'], a: 0 },
+        { q: 'تحديد الشكل الفراغي للجزيء يعتمد على:', o: ['أزواج الارتباط والحرة حول الذرة المركزية', 'لون المحلول', 'كتلة المول', 'حجم الإناء'], a: 0 },
+        { q: 'مبدأ البناء التصاعدي ينص على ملء:', o: ['المستويات الأقل طاقة أولاً', 'المستويات الأعلى طاقة أولاً', 'الإلكترونات فرادى في ذرات مختلفة', 'النواة أولاً'], a: 0 },
+        { q: 'قاعدة هوند تنص على أن الإلكترونات تشغل الأوربيتالات:', o: ['فرادى أولاً قبل الازدواج', 'مزدوجة دائماً', 'في مستوى واحد فقط', 'عشوائياً'], a: 0 },
+        { q: 'عدد الكم المغناطيسي يحدد:', o: ['اتجاه الأوربيتال في الفراغ', 'عدد الإلكترونات الكلي', 'كتلة النواة', 'نوع الرابطة'], a: 0 },
+        { q: 'عدد الكم المغزلي يأخذ القيمتين:', o: ['+1/2 و -1/2', '0 و 1', '1 و 2', '2 و 3'], a: 0 },
+        { q: 'تزداد الخاصية الفلزية في المجموعة الواحدة:', o: ['بالنزول لأسفل', 'بالصعود لأعلى', 'لا تتغير', 'في الغازات فقط'], a: 0 },
+        { q: 'أكاسيد اللافلزات تميل إلى أن تكون:', o: ['حامضية غالباً', 'قاعدية قوية', 'متعادلة دائماً', 'فلزية'], a: 0 },
+        { q: 'في جزيء النشادر NH3 يوجد على الذرة المركزية:', o: ['زوج حر وثلاثة أزواج ارتباط', 'أربعة أزواج ارتباط فقط', 'زوجان حران', 'لا توجد أزواج'], a: 0 },
+        { q: 'أعلى عناصر الجدول الدوري جهد تأين أول:', o: ['الهيليوم', 'الليثيوم', 'السيزيوم', 'الصوديوم'], a: 0 },
+        { q: 'نصف القطر الأيوني للأيون السالب مقارنة بذرته:', o: ['أكبر من نصف قطر الذرة', 'أصغر دائماً', 'مساوٍ له', 'ضعف الكتلة'], a: 0 }
+      ],
+      math: [
+        { q: 'نهاية الدالة عند نقطة تعني:', o: ['القيمة التي تقترب منها الدالة', 'قيمة المشتقة دائماً', 'نقطة التقاطع مع الصادات', 'المساحة تحت المنحنى'], a: 0 },
+        { q: 'في حساب المثلثات، قانون الجيب يربط الضلع بـ:', o: ['جيب الزاوية المقابلة له', 'مربع الضلع الآخر', 'محيط المثلث', 'نصف القطر فقط'], a: 0 },
+        { q: 'التعويض المباشر في النهاية يُجرى أولاً عندما:', o: ['تكون الدالة معرّفة عند النقطة', 'يكون المقام صفراً دائماً', 'توجد جذور سالبة', 'تكون الدالة ثابتة فقط'], a: 0 },
+        { q: 'في المتتابعات، الفرق الثابت يميّز:', o: ['المتتابعة الحسابية', 'الدالة الكسرية', 'النهاية اللانهائية', 'الدالة التربيعية'], a: 0 },
+        { q: 'مجال الدالة الجذرية الزوجية √(س - 2) هو:', o: ['[2 ، ∞[', ']-∞ ، 2[', 'ح كلها', '{2}'], a: 0 },
+        { q: 'الضرب في المرافق يُستخدم لإزالة:', o: ['عدم التعيين الجذري', 'المتغيرات كلها', 'الإشارة السالبة', 'الأسس'], a: 0 },
+        { q: 'شرط اتصال دالة عند نقطة يشمل:', o: ['وجود النهاية وتساويها لقيمة الدالة', 'أن تكون خطية فقط', 'أن تكون زوجية', 'أن تكون موجبة'], a: 0 },
+        { q: 'قاعدة جيب التمام تُستخدم لإيجاد ضلع مجهول عند معرفة:', o: ['ضلعين والزاوية المحصورة', 'زاويتين فقط', 'المحيط فقط', 'الارتفاع فقط'], a: 0 },
+        { q: 'في النهايات عند اللانهاية، نقسم غالباً على:', o: ['أعلى قوة للمتغير في المقام', 'أصغر ثابت', 'معامل السين', 'الحد المطلق'], a: 0 },
+        { q: 'تحليل البسط والمقام في النهايات يهدف إلى:', o: ['اختصار العامل الصفري المشترك', 'إضافة حد ثابت', 'تغيير إشارة المتباينة', 'حذف الجذور'], a: 0 },
+        { q: 'عدم وجود نهاية عند نقطة يحدث إذا:', o: ['اختلفت النهاية اليمنى عن اليسرى', 'كانت الدالة موجبة', 'كان الأس زوجياً', 'كانت متصلة'], a: 0 },
+        { q: 'لوغاريتم 1 لأي أساس موجب يساوي:', o: ['0', '1', 'الأساس نفسه', '-1'], a: 0 },
+        { q: 'لوغاريتم (أ × ب) يساوي:', o: ['لو أ + لو ب', 'لو أ × لو ب', 'لو أ - لو ب', 'لو أ / لو ب'], a: 0 },
+        { q: 'الدالة الزوجية متماثلة حول:', o: ['محور الصادات', 'نقطة الأصل', 'محور السينات فقط', 'المستقيم ص = س'], a: 0 },
+        { q: 'الدالة الفردية متماثلة حول:', o: ['نقطة الأصل', 'محور الصادات', 'الربع الأول فقط', 'محور السينات'], a: 0 },
+        { q: 'نهاية (جا أ س) / (ب س) عندما س → 0 تساوي:', o: ['أ / ب', 'ب / أ', 'صفر دائماً', '1'], a: 0 },
+        { q: 'في المثلث أ ب ج، إذا كان أ شرطة / جا أ = 2 نق فإن:', o: ['نق هو نصف قطر الدائرة الخارجة', 'نق هو المحيط', 'الزاوية قائمة دائماً', 'المثلث متساوي الأضلاع'], a: 0 },
+        { q: 'الأساس في الدالة الأسية يجب أن يكون:', o: ['موجباً ولا يساوي 1', 'سالباً دائماً', 'صفراً', 'عدداً صحيحاً فقط'], a: 0 },
+        { q: 'المتتابعة الهندسية تتميز بـ:', o: ['ثبوت النسبة بين كل حد والسابق له', 'ثبوت الفرق', 'تساوي الحدود كلها', 'التناقص دائماً'], a: 0 },
+        { q: 'مجموع المتتابعة الهندسية اللانهائية موجود إذا كان:', o: ['|ر| < 1', 'ر > 1', 'ر = 1', 'ر < -2'], a: 0 }
+      ],
+      history: [
+        { q: 'تُعد شبه الجزيرة العربية قبل الإسلام مهداً لـ:', o: ['قبائل متفرقة وأسواق أدبية وتجارية', 'إمبراطورية موحدة دائمة', 'حكم مركزي واحد', 'دولة بحرية واحدة'], a: 0 },
+        { q: 'ركّزت صحيفة المدينة بعد الهجرة على:', o: ['تنظيم التعايش والدفاع المشترك', 'إلغاء التجارة', 'العزلة', 'فرض الضرائب فقط'], a: 0 },
+        { q: 'من أبرز أسس بناء الدولة الإسلامية:', o: ['بناء المسجد والمؤاخاة والنظام الدفاعي', 'تجاهل الإدارة', 'إلغاء الشورى', 'منع الأسواق'], a: 0 },
+        { q: 'نشأ نظام الدواوين لتنظيم:', o: ['السجلات المالية والإدارية والعسكرية', 'الرحلات الترفيهية', 'الأسعار فقط', 'المواسم الشعرية'], a: 0 },
+        { q: 'كان صلح الحديبية مكسباً سياسياً لأنه:', o: ['أقرّ بكيان الدولة وفتح مجال الدعوة', 'أنهى الوجود الإسلامي', 'منع التحالفات', 'أغلق الحدود'], a: 0 },
+        { q: 'اتسمت الفتوحات في عهد الخلفاء الراشدين بـ:', o: ['التنظيم العسكري وحماية المدنيين', 'تدمير المدن', 'فرض العزلة', 'إلغاء المعاهدات'], a: 0 },
+        { q: 'تأمين الحدود الشمالية في عصر الراشدين هدف إلى:', o: ['منع الهجمات المضادة وتأمين الولايات', 'تقليص المساحة', 'إيقاف الملاحة', 'نقل العاصمة'], a: 0 },
+        { q: 'الاعتماد على الشورى في اختيار الولاة يعكس:', o: ['المسؤولية الإدارية والرقابة', 'الاستبداد', 'غياب القانون', 'الوراثة المطلقة'], a: 0 },
+        { q: 'تُقاس قوة الدولة في المصادر التاريخية بـ:', o: ['تماسك الجبهة الداخلية وعدالة الإدارة', 'طول الخطابات فقط', 'كثرة الشعارات', 'عدد القصور'], a: 0 },
+        { q: 'ربط الأحداث بالنتائج في سؤال التاريخ يعتمد على:', o: ['السبب والأثر لا الحفظ المنفصل', 'حفظ الأرقام فقط', 'تجاهل الجغرافيا', 'استبعاد الوثائق'], a: 0 },
+        { q: 'سوق عكاظ لم يكن سوقاً تجارياً فقط بل كان:', o: ['منبراً للشعر والخطابة والتحالفات', 'ثكنة عسكرية', 'ميناء بحرياً', 'محكمة دائمة'], a: 0 },
+        { q: 'إرسال البعثات التعليمية بعد فتح مكة هدف إلى:', o: ['ترسيخ القيم ونشر الفقه', 'جمع الجزية فقط', 'إخلاء المدن', 'تغيير اللغة'], a: 0 },
+        { q: 'تأسيس نظام الحسبة ارتبط بـ:', o: ['مراقبة الأسواق والآداب العامة', 'إدارة السفن', 'صناعة السلاح', 'جمع الغنائم'], a: 0 },
+        { q: 'تدوين القرآن في مصحف واحد في عهد عثمان حقق:', o: ['وحدة القراءة وحفظ النص', 'تغيير الترتيب', 'إلغاء التفاسير', 'إضافة السور'], a: 0 },
+        { q: 'إنشاء الأسطول البحري الإسلامي كان ضرورياً لـ:', o: ['حماية السواحل ومواجهة الهجمات البحرية', 'تقليل التجارة', 'عزل الجزر', 'إلغاء القوافل'], a: 0 },
+        { q: 'المقارنة بين سياسة الولاة في العصر الراشدي تكشف:', o: ['المحاسبة الصارمة وتقديم المصلحة العامة', 'الولاء القبلي المطلق', 'غياب الرقابة', 'العزل التام'], a: 0 },
+        { q: 'نقل مقر الخلافة في عهد علي بن أبي طالب كان له بُعد:', o: ['إداري واستراتيجي لمتابعة الأقاليم', 'اقتصادي فقط', 'موسمي', 'ديني شكلي'], a: 0 },
+        { q: 'أهمية الخراج في بيت المال أنه:', o: ['مورد مالي منتظم مرتبط بالأرض والإنتاج', 'ضريبة على السفر', 'هبة مؤقتة', 'رسوم تعليم'], a: 0 },
+        { q: 'الوفاء بالعهود في العلاقات الخارجية يعكس:', o: ['ثبات السياسة ومصداقية الدولة', 'التردد', 'ضعف القرار', 'التبعية'], a: 0 },
+        { q: 'نقد الروايات التاريخية يتطلب:', o: ['التحقق من السند والسياق والمصالح', 'قبول كل خبر دون تمحيص', 'استبعاد الوثائق', 'الاعتماد على الشائعات'], a: 0 }
+      ],
+      english: [
+        { q: 'A synonym for "reliable" is:', o: ['dependable', 'careless', 'reluctant', 'fragile'], a: 0 },
+        { q: 'Which tense describes a completed past action with no present link?', o: ['Past simple', 'Present continuous', 'Future perfect', 'Present perfect continuous'], a: 0 },
+        { q: 'Choose the correct collocation:', o: ['make progress', 'do progress', 'take progress', 'give progress'], a: 0 },
+        { q: 'Passive of "They built the bridge" is:', o: ['The bridge was built', 'The bridge is built', 'The bridge has built', 'The bridge builds'], a: 0 },
+        { q: 'A prefix meaning "again" is:', o: ['re-', 'un-', 'mis-', 'dis-'], a: 0 },
+        { q: '"Hardly had he arrived..." requires:', o: ['inversion with auxiliary', 'no verb change', 'future tense', 'plural subject'], a: 0 },
+        { q: 'In reported speech, "will" usually shifts to:', o: ['would', 'shall', 'must', 'can'], a: 0 },
+        { q: '"Despite" is followed by:', o: ['a noun or gerund', 'a full clause only', 'a question mark', 'an adverbial colon'], a: 0 },
+        { q: 'Conditional type 3 expresses:', o: ['an unreal past result', 'a general truth', 'a future plan', 'a daily habit'], a: 0 },
+        { q: 'Context clues help you:', o: ['deduce unfamiliar vocabulary', 'ignore the paragraph', 'skip transitions', 'delete headings'], a: 0 },
+        { q: '"Mustn\'t" in rules expresses:', o: ['strict prohibition', 'optional advice', 'past ability', 'polite offer'], a: 0 },
+        { q: '"Don\'t have to" means:', o: ['lack of obligation', 'strong ban', 'certainty', 'past regret'], a: 0 },
+        { q: 'Which linker shows contrast?', o: ['although', 'therefore', 'moreover', 'consequently'], a: 0 },
+        { q: 'The comparative form of "far" (distance) is:', o: ['farther', 'more far', 'farthest', 'farly'], a: 0 },
+        { q: 'Future continuous describes:', o: ['an action in progress at a future time', 'a completed habit', 'a past regret', 'a fixed dictionary rule'], a: 0 },
+        { q: 'Future perfect expresses:', o: ['an action completed before a future point', 'a current mood', 'a direct command', 'a repeated past error'], a: 0 },
+        { q: 'A "conclusion" paragraph should:', o: ['summarize main points without new claims', 'introduce random facts', 'repeat questions only', 'add unrelated quotes'], a: 0 },
+        { q: '"So + adjective + that" is used for:', o: ['emphasis and result', 'time order', 'possession', 'contrast'], a: 0 },
+        { q: 'In formal emails, avoid:', o: ['contractions and slang', 'clear subject lines', 'polite closings', 'accurate dates'], a: 0 },
+        { q: 'Scanning a text means looking for:', o: ['specific facts, names, or numbers', 'deep poetic meter', 'author biography', 'title fonts'], a: 0 }
+      ],
+      religion: [
+        { q: 'الأمانة في العمل والعبادة تعني:', o: ['أداء الحقوق بإتقان دون نقصان', 'الانتقاء حسب المصلحة', 'التأجيل الدائم', 'المجاملة'], a: 0 },
+        { q: 'الصدق في القول والفعل يرتبط بـ:', o: ['بناء الثقة واستقرار العلاقات', 'المجاملة الكاذبة', 'المراوغة', 'الكتمان الضار'], a: 0 },
+        { q: 'الوسطية في السلوك تعني:', o: ['الاعتدال بلا إفراط ولا تفريط', 'الجمود', 'التساهل في الواجبات', 'التشدد'], a: 0 },
+        { q: 'التكافل الاجتماعي يظهر في:', o: ['مساندة المحتاجين وقضاء الحوائج', 'الانعزال', 'الاحتكار', 'التفاخر'], a: 0 },
+        { q: 'الوفاء بالعهد يُعد من:', o: ['علامات الصدق والمسؤولية', 'الأمور الثانوية', 'التعنت', 'المحاباة'], a: 0 },
+        { q: 'من مقاصد الأمر بالمعروف والنهي عن المنكر:', o: ['إصلاح المجتمع بالحكمة والموعظة', 'التشهير بالناس', 'الخصومة', 'الإكراه'], a: 0 },
+        { q: 'الإحسان في العمل يقتضي:', o: ['مراقبة الله وإتقان التفاصيل', 'السرعة دون جودة', 'الاعتماد على المظاهر', 'التقليد الأعمى'], a: 0 },
+        { q: 'آداب الحوار والاختلاف تقتضي:', o: ['الاحترام والرد بالحجة', 'مقاطعة المخالف', 'الشخصنة', 'السخرية'], a: 0 },
+        { q: 'الخشوع يرتبط بـ:', o: ['حضور القلب وتدبر المعنى', 'الشكليات فقط', 'العجلة', 'الرياء'], a: 0 },
+        { q: 'تطبيق القيم في الامتحان يظهر في:', o: ['اختيار السلوك الأقرب للمقصد الشرعي', 'حفظ العنوان فقط', 'استبعاد السياق', 'التخمين'], a: 0 },
+        { q: 'صلة الرحم تعزز:', o: ['الترابط الأسري والمجتمعي', 'القطيعة', 'التنافس الضار', 'الانغلاق'], a: 0 },
+        { q: 'الحياء في المفهوم الشرعي يدفع إلى:', o: ['الالتزام بالخلق وحسن المعاملة', 'الكسل', 'الصمت عن الحق', 'التردد الدائم'], a: 0 },
+        { q: 'الإيثار يعني:', o: ['تقديم مصلحة الغير مع الحاجة', 'الأنانية', 'تضييع الحقوق', 'الاستغلال'], a: 0 },
+        { q: 'العدل في الحكم يقتضي:', o: ['التجرد عن الهوى والقرابة', 'المحاباة', 'التأجيل', 'الانتقاء'], a: 0 },
+        { q: 'التوكل الصحيح يجمع بين:', o: ['الأخذ بالأسباب والاعتماد على الله', 'ترك العمل', 'القلق الدائم', 'التواكل'], a: 0 },
+        { q: 'الفرق بين الرضا والتواكل أن الرضا:', o: ['سكينة بعد بذل الجهد لا تعطيل له', 'ترك السعي', 'إنكار الأسباب', 'اللامبالاة'], a: 0 },
+        { q: 'حفظ اللسان من الغيبة يحمي:', o: ['كرامة الناس وسلامة المجتمع', 'حرية التعبير المشروعة', 'النصيحة', 'الشهادة بالحق'], a: 0 },
+        { q: 'من ثمرات التوبة الصادقة:', o: ['الإصلاح العملي ورد الحقوق', 'الندم بلا تغيير', 'اليأس', 'التبرير'], a: 0 },
+        { q: 'الرفق بالحيوان والبيئة يعكس:', o: ['شمولية الرحمة في التشريع', 'أولوية المظاهر', 'الإهمال', 'الاستنزاف'], a: 0 },
+        { q: 'مراعاة فقه الأولويات تعني:', o: ['تقديم الأهم والمؤثر على الثانوي', 'خلط الواجبات', 'تأجيل الفروض', 'إهمال الكليات'], a: 0 }
+      ],
+      national: [
+        { q: 'الدستور يمثل:', o: ['الوثيقة القانونية الأسمى المنظمة للدولة', 'لائحة داخلية مؤقتة', 'رأياً فردياً', 'قراراً إدارياً'], a: 0 },
+        { q: 'المواطنة الفاعلة تجمع بين:', o: ['الحقوق والواجبات والمشاركة المسؤولة', 'المطالب فقط', 'اللامبالاة', 'الامتيازات الخاصة'], a: 0 },
+        { q: 'الفصل بين السلطات يهدف إلى:', o: ['التوازن والرقابة ومنع الاستبداد', 'تعطيل الخدمات', 'إلغاء القضاء', 'احتكار القرار'], a: 0 },
+        { q: 'سيادة القانون تعني:', o: ['خضوع الجميع للقانون دون استثناء', 'تطبيق القانون على فئة فقط', 'تفسيره حسب الهوى', 'تعطيله وقت الأزمات'], a: 0 },
+        { q: 'حماية المال العام واجب:', o: ['وطني وقانوني على الجميع', 'اختياري', 'مؤقت', 'فردي فقط'], a: 0 },
+        { q: 'المشاركة الانتخابية الواعية تعتمد على:', o: ['معرفة البرامج والاختيار المسؤول', 'التصويت العشوائي', 'المقاطعة الدائمة', 'الشائعات'], a: 0 },
+        { q: 'العمل التطوعي يعزّز:', o: ['التماسك المجتمعي والخدمة العامة', 'الفرقة', 'الاعتمادية', 'الانقسام'], a: 0 },
+        { q: 'احترام التنوع داخل المجتمع يدعم:', o: ['الاستقرار والوحدة الوطنية', 'الانقسام', 'الإقصاء', 'التعصب'], a: 0 },
+        { q: 'الشفافية والمحاسبة ترتبطان بـ:', o: ['جودة الإدارة العامة', 'إخفاء المعلومات', 'تأخير القرار', 'المركزية المفرطة'], a: 0 },
+        { q: 'الوعي الإعلامي يساعد المواطن على:', o: ['التحقق من الأخبار ورفض الشائعات', 'نشر أي منشور', 'تجاهل المصادر', 'التعميم'], a: 0 },
+        { q: 'استقلال القضاء يضمن:', o: ['العدالة وحماية الحقوق والحريات', 'تأخير التقاضي', 'تغليب المصلحة', 'تعدد المرجعيات'], a: 0 },
+        { q: 'اللامركزية الإدارية تهدف إلى:', o: ['تحسين الخدمات وتلبية احتياجات المحافظات', 'إلغاء الميزانية', 'تضارب القوانين', 'عزل الأقاليم'], a: 0 },
+        { q: 'حرية الرأي المسؤولة تقف عند:', o: ['عدم التعدي على حقوق الآخرين والقانون', 'إطلاق الشائعات', 'التحريض', 'إساءة الاستخدام'], a: 0 },
+        { q: 'المجتمع المدني يقوم بدور:', o: ['تنموي ورقابي مكمل للدولة', 'تشريعي بديل', 'عسكري', 'قضائي'], a: 0 },
+        { q: 'تكافؤ الفرص يعني:', o: ['المساواة في الوصول للتعليم والعمل وفق الكفاءة', 'تفضيل فئة بعينها', 'إلغاء المنافسة', 'الاختيار العشوائي'], a: 0 },
+        { q: 'التنمية المستدامة في السياسة الوطنية توازن بين:', o: ['النمو الاقتصادي وحماية البيئة والأجيال', 'الاستنزاف السريع', 'تجميد الاستثمار', 'التوسع العشوائي'], a: 0 },
+        { q: 'الحوار المجتمعي يسهم في:', o: ['صياغة سياسات أكثر واقعية وقبولاً', 'تعطيل القرار', 'زيادة الاستقطاب', 'إقصاء الشباب'], a: 0 },
+        { q: 'حماية التراث الثقافي تعبّر عن:', o: ['صون الهوية الوطنية والذاكرة التاريخية', 'رفض التحديث', 'الانعزال', 'التجارة العشوائية'], a: 0 },
+        { q: 'المسؤولية الرقمية للمواطن تشمل:', o: ['أمن البيانات واحترام الملكية الفكرية', 'إهمال الخصوصية', 'نسخ المحتوى دون إذن', 'نشر الروابط المجهولة'], a: 0 },
+        { q: 'الانتماء الحقيقي يظهر في:', o: ['الإتقان في العمل والالتزام بالقانون', 'الشعارات فقط', 'تجاهل الواجب', 'الشكوى الدائمة'], a: 0 }
+      ],
+      second_lang: [
+        { q: 'Greetings in a formal context usually use:', o: ['polite standard expressions', 'slang abbreviations', 'no punctuation', 'emojis'], a: 0 },
+        { q: 'A daily routine sentence uses:', o: ['present simple', 'past continuous', 'imperative only', 'future perfect'], a: 0 },
+        { q: 'Time expressions help identify:', o: ['the correct verb tense', 'the author name', 'the country code', 'the font size'], a: 0 },
+        { q: 'Reading comprehension starts with:', o: ['identifying the main topic and keywords', 'guessing without reading', 'ignoring connectors', 'skipping titles'], a: 0 },
+        { q: 'Linking words like "and / but / because" show:', o: ['logical relationships between clauses', 'decoration only', 'spelling rules', 'page breaks'], a: 0 },
+        { q: 'Articles before nouns depend on:', o: ['gender, number, and definiteness', 'font size', 'page number', 'margin width'], a: 0 },
+        { q: 'Negation in simple statements requires:', o: ['proper auxiliary or negative particle', 'removing the verb', 'adding a question mark', 'capitalizing nouns'], a: 0 },
+        { q: 'Adjectives usually agree with:', o: ['the noun they describe when applicable', 'the verb tense', 'the title', 'the footer'], a: 0 },
+        { q: 'Polite requests often use:', o: ['modal or conditional phrasing', 'commands only', 'silence', 'exclamations'], a: 0 },
+        { q: 'Short writing tasks require:', o: ['clear relevant sentences within prompt limits', 'copying unrelated lists', 'missing verbs', 'random numbers'], a: 0 },
+        { q: 'Question words like "where / when / why" ask for:', o: ['place, time, and reason', 'color only', 'punctuation', 'synonyms'], a: 0 },
+        { q: 'Pluralizing nouns correctly requires checking:', o: ['spelling rules and irregular forms', 'font weight', 'page margins', 'speaker notes'], a: 0 },
+        { q: 'Possessive determiners indicate:', o: ['ownership or relationship', 'past negation', 'weather', 'time zones'], a: 0 },
+        { q: 'Prepositions of place help describe:', o: ['location and direction', 'verb endings', 'synonyms', 'punctuation'], a: 0 },
+        { q: 'Imperative sentences are commonly used for:', o: ['instructions and directions', 'past regrets', 'hypotheses', 'greetings'], a: 0 },
+        { q: 'In dialogue questions, matching tense helps:', o: ['give an accurate direct answer', 'change the topic', 'omit pronouns', 'add footnotes'], a: 0 },
+        { q: 'Synonyms in multiple-choice tests require:', o: ['matching meaning within the sentence context', 'picking the longest word', 'ignoring tone', 'counting syllables'], a: 0 },
+        { q: 'Sequencers like "first / then / finally" organize:', o: ['chronological steps in a process', 'titles only', 'footnotes', 'margins'], a: 0 },
+        { q: 'Proofreading a short paragraph catches:', o: ['agreement, spelling, and punctuation slips', 'missing chapters', 'audio issues', 'color shifts'], a: 0 },
+        { q: 'True/False statements based on a passage need:', o: ['direct textual evidence rather than assumptions', 'personal opinion', 'guessing', 'dictionary trivia'], a: 0 }
+      ]
+    };
+
+    const BANK = buildBank(RAW_BANK);
+
+    const STORAGE_KEY = 'hoda_9subj_shuffled4_v1';
+    const THEME_KEY = 'hoda_9subj_theme_v1';
+    let progress = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    let activeSubject = null;
+
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const cCtx = confettiCanvas.getContext('2d');
+    let confettiPieces = [];
+    let confettiTimer = null;
+
+    function playCheerSound() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.08, ctx.currentTime + i * 0.09);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.09 + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + i * 0.09);
+          osc.stop(ctx.currentTime + i * 0.09 + 0.26);
+        });
+      } catch (_) {}
+    }
+
+    function launchConfetti() {
+      confettiCanvas.width = window.innerWidth;
+      confettiCanvas.height = window.innerHeight;
+      confettiCanvas.style.display = 'block';
+      const colors = ['#38bdf8', '#4ade80', '#fbbf24', '#fb7185', '#a78bfa'];
+      confettiPieces = Array.from({ length: 130 }, () => ({
+        x: Math.random() * confettiCanvas.width,
+        y: -20 - Math.random() * 200,
+        w: 6 + Math.random() * 7,
+        h: 10 + Math.random() * 10,
+        vx: (Math.random() - 0.5) * 4,
+        vy: 2.5 + Math.random() * 4.5,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 0.25,
+        color: colors[Math.floor(Math.random() * colors.length)]
+      }));
+      clearTimeout(confettiTimer);
+      const start = performance.now();
+      function frame(now) {
+        cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        confettiPieces.forEach(p => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.rot += p.vr;
+          cCtx.save();
+          cCtx.translate(p.x, p.y);
+          cCtx.rotate(p.rot);
+          cCtx.fillStyle = p.color;
+          cCtx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          cCtx.restore();
+        });
+        if (now - start < 3200) {
+          requestAnimationFrame(frame);
+        } else {
+          confettiCanvas.style.display = 'none';
+        }
+      }
+      requestAnimationFrame(frame);
+      playCheerSound();
+    }
+
+    function saveProgress() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    }
+
+    function applyTheme() {
+      const t = localStorage.getItem(THEME_KEY) || 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+      document.getElementById('themeBtn').textContent = t === 'dark' ? 'الوضع النهاري' : 'الوضع الليلي';
+    }
+
+    document.getElementById('themeBtn').onclick = () => {
+      const cur = localStorage.getItem(THEME_KEY) || 'dark';
+      localStorage.setItem(THEME_KEY, cur === 'dark' ? 'light' : 'dark');
+      applyTheme();
+    };
+
+    document.getElementById('resetAllBtn').onclick = () => {
+      progress = {};
+      saveProgress();
+      renderAll();
+    };
+
+    function getQuestionEntries(subId) {
+      const subMap = progress[subId] || {};
+      return Object.entries(subMap).filter(([k, v]) => k !== '_celebrated' && v && typeof v === 'object');
+    }
+
+    function getTierCounts(subId) {
+      const subMap = progress[subId] || {};
+      const tiers = [0, 0, 0, 0];
+      for (let i = 0; i < 20; i++) {
+        if (subMap[i] && subMap[i].isRight) {
+          tiers[Math.floor(i / 5)]++;
+        }
+      }
+      return tiers;
+    }
+
+    function getSolvedCount(subId) {
+      return getQuestionEntries(subId).length;
+    }
+
+    function getScoreCount(subId) {
+      return getQuestionEntries(subId).filter(([, v]) => v.isRight).length;
+    }
+
+    function renderStats() {
+      const totalSubjects = SUBJECT_META.length;
+      const coreCount = SUBJECT_META.filter(s => s.group === 'core').length;
+      const nonCoreCount = totalSubjects - coreCount;
+      const totalQuestions = totalSubjects * 20;
+      let totalSolved = 0;
+      let totalScore = 0;
+      SUBJECT_META.forEach(s => {
+        totalSolved += getSolvedCount(s.id);
+        totalScore += getScoreCount(s.id);
+      });
+      const pct = Math.round((totalScore / totalQuestions) * 100);
+
+      document.getElementById('headerSubtitle').textContent =
+        `الترم الأول 2026/2027 • ${coreCount} مواد أساسية + ${nonCoreCount} مواد غير مضافة × 20 سؤال مختلف (${totalQuestions} سؤالاً)`;
+
+      document.getElementById('statsGrid').innerHTML = `
+        <div class="stat-card"><div><div class="stat-label">إجمالي المواد</div><div class="stat-val">${totalSubjects}</div></div><div class="stat-ico">📚</div></div>
+        <div class="stat-card"><div><div class="stat-label">إجمالي الأسئلة</div><div class="stat-val">${totalQuestions}</div></div><div class="stat-ico">🎯</div></div>
+        <div class="stat-card"><div><div class="stat-label">الأسئلة المحلولة</div><div class="stat-val">${totalSolved} / ${totalQuestions}</div></div><div class="stat-ico">✍️</div></div>
+        <div class="stat-card"><div><div class="stat-label">الدرجة الكلية / الإتقان</div><div class="stat-val">${totalScore} (${pct}%)</div></div><div class="stat-ico">🏆</div></div>
+      `;
+    }
+
+    function cardHTML(s) {
+      const labels = ['خفيفة', 'متوسطة', 'قوية', 'أوائل'];
+      const solved = getSolvedCount(s.id);
+      const score = getScoreCount(s.id);
+      const tiers = getTierCounts(s.id);
+      return `
+        <article class="subj-card">
+          <div class="subj-top">
+            <div class="subj-ico">${s.icon}</div>
+            <div>
+              <h3 class="subj-name">${s.name}</h3>
+              <p class="subj-desc">${s.desc}</p>
+            </div>
+          </div>
+          <div class="subj-meta">
+            <span>تم حل: ${solved} / 20</span>
+            <span>الدرجة: ${score} / 20</span>
+          </div>
+          <div class="tiers">
+            ${labels.map((lbl, idx) => `<div class="tier"><span>${lbl}</span>${tiers[idx]} / 5</div>`).join('')}
+          </div>
+          <button class="start-btn" type="button" onclick="openSubject('${s.id}')">ابدأ الاختبار</button>
+        </article>
+      `;
+    }
+
+    function renderSubjects() {
+      document.getElementById('coreGrid').innerHTML =
+        SUBJECT_META.filter(s => s.group === 'core').map(cardHTML).join('');
+      document.getElementById('nonCoreGrid').innerHTML =
+        SUBJECT_META.filter(s => s.group === 'noncore').map(cardHTML).join('');
+    }
+
+    function openSubject(subId) {
+      activeSubject = subId;
+      renderQuiz();
+      document.getElementById('quizPanel').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function closeSubject() {
+      activeSubject = null;
+      document.getElementById('quizPanel').style.display = 'none';
+    }
+
+    function answerQ(subId, qIdx, optIdx) {
+      const item = BANK[subId][qIdx];
+      if (!progress[subId]) progress[subId] = {};
+      progress[subId][qIdx] = {
+        chosen: optIdx,
+        isRight: optIdx === item.a,
+        rightText: `${OPT_LABELS[item.a]} — ${item.o[item.a]}`
+      };
+      saveProgress();
+      renderAll();
+
+      const solvedNow = getSolvedCount(subId);
+      if (solvedNow === 20 && !progress[subId]._celebrated) {
+        progress[subId]._celebrated = true;
+        saveProgress();
+        launchConfetti();
+        renderQuiz();
+      }
+    }
+
+    function renderQuiz() {
+      const panel = document.getElementById('quizPanel');
+      if (!activeSubject) {
+        panel.style.display = 'none';
+        return;
+      }
+      const meta = SUBJECT_META.find(s => s.id === activeSubject);
+      const list = BANK[activeSubject];
+      const map = progress[activeSubject] || {};
+      const solved = getSolvedCount(activeSubject);
+      const score = getScoreCount(activeSubject);
+      panel.style.display = 'block';
+
+      const banner = solved === 20
+        ? `<div class="celebrate-banner">
+             <span>🎉 مبروك! خلّصت ${meta.name} بالكامل — درجتك: ${score} / 20</span>
+             <button class="btn" type="button" onclick="launchConfetti()">زغردة تاني</button>
+           </div>`
+        : '';
+
+      const tierNames = ['خفيفة (1-5)', 'متوسطة (6-10)', 'قوية (11-15)', 'أوائل (16-20)'];
+      panel.innerHTML = `
+        <div class="quiz-head">
+          <div>
+            <h2 style="margin:0;">${meta.icon} ${meta.name}</h2>
+            <div class="subtitle">الدرجة: ${score} / 20 • تم حل: ${solved} / 20</div>
+          </div>
+          <button class="btn" type="button" onclick="closeSubject()">العودة للمواد</button>
+        </div>
+        ${banner}
+        ${list.map((item, idx) => {
+          const state = map[idx];
+          const tier = tierNames[Math.floor(idx / 5)];
+          const fb = state
+            ? (state.isRight
+                ? '<div class="fb ok">صح</div>'
+                : `<div class="fb bad">خطأ — الصح: ${state.rightText}</div>`)
+            : '';
+          return `
+            <div class="q-card">
+              <div class="q-top">
+                <strong>${idx + 1}. ${item.q}</strong>
+                <span class="pill">${tier}</span>
+              </div>
+              <div class="opts">
+                ${item.o.map((opt, oi) => {
+                  let cls = 'opt';
+                  if (state && state.chosen === oi) cls += state.isRight ? ' ok' : ' bad';
+                  return `<button class="${cls}" type="button" onclick="answerQ('${activeSubject}', ${idx}, ${oi})">${OPT_LABELS[oi]}. ${opt}</button>`;
+                }).join('')}
+              </div>
+              ${fb}
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
+
+    function renderAll() {
+      renderStats();
+      renderSubjects();
+      renderQuiz();
+    }
+
+    applyTheme();
+    renderAll();
+  </script>
+</body>
+</html>
